@@ -46,14 +46,50 @@ func TestAttachedServerNotifiesAfterReopenWithoutAnotherSubscribe(t *testing.T) 
 	revoked.requireUpdateNotifications(t, 0)
 }
 
+func TestAttachedServerRetirementSurvivesFailedDeleteSend(t *testing.T) {
+	for _, outcome := range []string{"reconcile", "reopen"} {
+		t.Run(outcome, func(t *testing.T) {
+			root := t.TempDir()
+			peer := newAttachedMeasurementPeer(t, root)
+			peer.subscriptionCommand(t, model.CmdType{NodeManagementSubscriptionRequestCall: &model.NodeManagementSubscriptionRequestCallType{
+				SubscriptionRequest: subscriptionRequestFor(peer.pair),
+			}})
+			peer.requireUpdateNotifications(t, 1)
+			peer.transport.failDelete = 1
+			attachCheck(t, peer.session.ReleaseServer(skiRemoteA, peer.pair))
+			if len(peer.transport.deletes) != 0 {
+				t.Fatal("the first delete did not fail as scheduled")
+			}
+			peer.requireUpdateNotifications(t, 0)
+			switch outcome {
+			case "reconcile":
+				attachCheck(t, peer.session.Reconcile(skiRemoteA))
+				if sent := peer.transport.deletes; len(sent) != 1 || !sameAddress(sent[0].del.Server, peer.pair.Server) ||
+					!sameAddress(sent[0].del.Client, peer.pair.Client) {
+					t.Fatalf("delete retry sent %+v", sent)
+				}
+				peer.requireUpdateNotifications(t, 0)
+			case "reopen":
+				attachCheck(t, peer.session.Close())
+				reopened := newAttachedMeasurementPeer(t, root)
+				reopened.requireUpdateNotifications(t, 0)
+				if pairEstablished(reopened.session, skiRemoteA, reopened.pair) {
+					t.Fatal("reopen restored an explicitly released pair")
+				}
+			}
+		})
+	}
+}
+
 type attachedMeasurementPeer struct {
-	session *Instance
-	device  *spine.DeviceLocal
-	server  *spine.FeatureLocal
-	remote  *spine.DeviceRemote
-	writer  *captureWriter
-	pair    Pair
-	counter model.MsgCounterType
+	session   *Instance
+	transport *offlinePeer
+	device    *spine.DeviceLocal
+	server    *spine.FeatureLocal
+	remote    *spine.DeviceRemote
+	writer    *captureWriter
+	pair      Pair
+	counter   model.MsgCounterType
 }
 
 func newAttachedMeasurementPeer(t *testing.T, root string) *attachedMeasurementPeer {
@@ -76,11 +112,12 @@ func newAttachedMeasurementPeer(t *testing.T, root string) *attachedMeasurementP
 	remote.AddEntity(remoteEntity)
 	device.AddRemoteDeviceForSki(skiRemoteA, remote)
 
-	session := mustAttach(t, AttachConfig{Device: device, StateRoot: root, Transport: &offlinePeer{}})
+	transport := &offlinePeer{}
+	session := mustAttach(t, AttachConfig{Device: device, StateRoot: root, Transport: transport})
 	attachCheck(t, session.Trust(skiRemoteA, true))
 	attachCheck(t, session.Connect(skiRemoteA, true))
 	return &attachedMeasurementPeer{
-		session: session, device: device, server: server, remote: remote, writer: writer,
+		session: session, transport: transport, device: device, server: server, remote: remote, writer: writer,
 		pair: Pair{Client: *client.Address(), Server: *server.Address(), ServerFeatureType: model.FeatureTypeTypeMeasurement},
 	}
 }

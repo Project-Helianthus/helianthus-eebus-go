@@ -441,6 +441,12 @@ func (s *Instance) releaseLocked(peer string, role Role, pair Pair) {
 	}
 	item.wanted = false
 	item.releaseQueued = true
+	if role == RoleLocalServer {
+		// Retire the local pair immediately. Retry an unsent delete on this
+		// connection without persisting an established pair for the next one.
+		s.removeNativeServerPairLocked(item)
+		item.established = false
+	}
 	if !s.canExchangeLocked(peer) {
 		s.dropUnsentReleaseLocked(item)
 		return
