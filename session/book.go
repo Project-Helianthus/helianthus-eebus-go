@@ -227,6 +227,7 @@ func (s *Instance) flushReleaseLocked(item *entry) {
 	if !result.Sent || result.Replay {
 		return
 	}
+	s.removeNativeServerPairLocked(item)
 	s.cancelPendingLocked(item)
 	item.releaseSent = true
 	counter := result.Counter
@@ -350,6 +351,7 @@ func (s *Instance) reconcileLocked(peer string) {
 		return
 	}
 	s.flushLocked(peer)
+	s.restoreServerPairsLocked(peer)
 	var held []Pair
 	var answered bool
 	if s.transport != nil {
@@ -476,6 +478,7 @@ func (s *Instance) applyDeleteLocked(peer string, del Delete) int {
 		matched = append(matched, item)
 	}
 	for _, item := range matched {
+		s.removeNativeServerPairLocked(item)
 		s.cancelPendingLocked(item)
 		item.established = false
 		item.wanted = false

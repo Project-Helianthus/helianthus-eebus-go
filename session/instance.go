@@ -861,6 +861,7 @@ func (s *Instance) peerEntriesLocked(peer string) []*entry {
 func (s *Instance) dropRemainingLocked(peer string) {
 	for _, item := range s.peerEntriesLocked(peer) {
 		if item.established || item.pending != nil || item.releaseQueued {
+			s.removeNativeServerPairLocked(item)
 			s.cancelPendingLocked(item)
 			s.book.drop(item)
 		}
